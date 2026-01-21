@@ -12,10 +12,11 @@ logger = logging.getLogger(__name__)
 
 
 class TaskViewSet(ModelViewSet):
-    queryset = Task.objects.all().order_by("-created_at")
+    queryset = Task.objects.all().order_by("is_completed","-created_at")
     serializer_class = TaskSerializer
 
     def create(self, request, *args, **kwargs):
+        
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
