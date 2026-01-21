@@ -188,7 +188,7 @@ celery -A config worker -l info
 Demo Video Link:  
 (https://drive.google.com/file/d/1CB4v9PKQRtRmSLhG5CL0TmMPG-uPCWwa/view?usp=sharing)
 
----
+(Postman demo : https://drive.google.com/file/d/18u_iTxPEMcSe-cAGPDjRf-9goaLwvoDj/view?usp=sharing)
 
 ## AI Usage Disclosure
 
