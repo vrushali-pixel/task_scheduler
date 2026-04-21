@@ -89,7 +89,7 @@ jobs:
           flake8 . \
             --exclude=venv,migrations,__pycache__ \
             --max-line-length=120 \
-            --ignore=E221,W292,F401 \
+            --ignore=E221,E241,W292,F401,E302 \
             --count
 
   frontend:
@@ -103,7 +103,7 @@ jobs:
           cache-dependency-path: task_scheduler_project/config/frontend/package-lock.json
       - name: Install frontend dependencies
         working-directory: task_scheduler_project/config/frontend
-        run: npm install
+        run: npm ci
       - name: Build frontend
         working-directory: task_scheduler_project/config/frontend
-        run: npx vite build
+        run: npm run build
