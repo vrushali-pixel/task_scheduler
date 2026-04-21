@@ -47,3 +47,17 @@ psycopg2-binary
 python-decouple
 gunicorn
 requests
+django>=6.0
+djangorestframework
+djangorestframework-simplejwt
+django-cors-headers
+drf-spectacular
+celery[flower]
+redis
+channels
+channels-redis
+daphne
+psycopg2-binary
+python-decouple
+gunicorn
+requests

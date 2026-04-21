@@ -3,13 +3,14 @@ from django.utils import timezone
 from django.db import transaction
 from django.core.mail import send_mail
 from django.conf import settings
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 import logging
 
 from .models import Task
 
 logger = logging.getLogger(__name__)
 
-# Priority → Celery queue mapping
 PRIORITY_QUEUE = {
     'high':   'high_priority',
     'medium': 'default',
@@ -17,8 +18,22 @@ PRIORITY_QUEUE = {
 }
 
 
+def broadcast_task(task):
+    try:
+        from .serializers import TaskSerializer
+        channel_layer = get_channel_layer()
+        async_to_sync(channel_layer.group_send)(
+            f'tasks_{task.owner_id}',
+            {
+                'type':    'task_update',
+                'payload': TaskSerializer(task).data,
+            }
+        )
+    except Exception as e:
+        logger.warning(f'WebSocket broadcast failed for task {task.id}: {e}')
+
+
 def send_task_email(task, success=True):
-    """Send email notification to task owner."""
     if not task.email_notify:
         return
     email = task.owner.email
@@ -34,7 +49,6 @@ def send_task_email(task, success=True):
     )
     try:
         send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [email], fail_silently=True)
-        logger.info(f'Email sent to {email} for task {task.id}')
     except Exception as e:
         logger.error(f'Email failed for task {task.id}: {e}')
 
@@ -49,22 +63,19 @@ def execute_task(self, task_id):
         task = Task.objects.get(id=task_id)
 
         if task.status == Task.Status.COMPLETED:
-            logger.info(f'Task {task_id} already completed, skipping')
             return
 
         with transaction.atomic():
             task.status = Task.Status.RUNNING
             task.save(update_fields=['status'])
-
-        logger.info(f'Task {task_id} [{task.priority}] is now running')
-
-        # --- Your actual task logic goes here ---
+        broadcast_task(task)
 
         with transaction.atomic():
-            task.status       = Task.Status.COMPLETED
+            task.status = Task.Status.COMPLETED
             task.is_completed = True
-            task.executed_at  = timezone.now()
+            task.executed_at = timezone.now()
             task.save(update_fields=['status', 'is_completed', 'executed_at'])
+        broadcast_task(task)
 
         send_task_email(task, success=True)
         logger.info(f'Task {task_id} completed successfully')
@@ -73,12 +84,13 @@ def execute_task(self, task_id):
         logger.error(f'Task {task_id} does not exist')
 
     except Exception as e:
-        logger.error(f'Task {task_id} failed on attempt {self.request.retries + 1}: {e}')
+        logger.error(f'Task {task_id} failed: {e}')
         try:
             task.retry_count = self.request.retries + 1
             if self.request.retries >= self.max_retries:
                 task.status = Task.Status.FAILED
                 task.save(update_fields=['status', 'retry_count'])
+                broadcast_task(task)
                 send_task_email(task, success=False)
             else:
                 task.save(update_fields=['retry_count'])
@@ -89,52 +101,34 @@ def execute_task(self, task_id):
 
 @shared_task
 def generate_ai_summary(user_id):
-    """Generate AI summary of completed tasks for a user using Groq."""
     import requests
     from django.contrib.auth.models import User
-
     try:
-        user  = User.objects.get(id=user_id)
+        user = User.objects.get(id=user_id)
         tasks = Task.objects.filter(owner=user).order_by('-created_at')[:50]
-
         if not tasks:
             return {'summary': 'No tasks found.'}
-
         task_data = '\n'.join([
             f'- [{t.priority.upper()}] {t.title} | status={t.status} | '
             f'retries={t.retry_count} | category={t.category.name if t.category else "none"}'
             for t in tasks
         ])
-
         prompt = f"""Analyze these tasks for user "{user.username}" and provide:
 1. Overall productivity summary (2-3 sentences)
 2. Most common failure reasons if any
 3. Priority distribution insights
-4. Category breakdown
-5. One actionable recommendation
+4. One actionable recommendation
 
 Tasks:
-{task_data}
-
-Keep the response concise and practical."""
-
+{task_data}"""
         response = requests.post(
             'https://api.groq.com/openai/v1/chat/completions',
-            headers={
-                'Authorization': f'Bearer {settings.GROQ_API_KEY}',
-                'Content-Type': 'application/json',
-            },
-            json={
-                'model': 'llama-3.3-70b-versatile',
-                'messages': [{'role': 'user', 'content': prompt}],
-                'max_tokens': 500,
-            },
+            headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}', 'Content-Type': 'application/json'},
+            json={'model': 'llama-3.3-70b-versatile', 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': 500},
             timeout=30,
         )
         response.raise_for_status()
-        summary = response.json()['choices'][0]['message']['content']
-        return {'summary': summary}
-
+        return {'summary': response.json()['choices'][0]['message']['content']}
     except Exception as e:
-        logger.error(f'AI summary failed for user {user_id}: {e}')
+        logger.error(f'AI summary failed: {e}')
         return {'summary': 'Unable to generate summary at this time.'}
