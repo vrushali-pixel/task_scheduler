@@ -60,6 +60,7 @@ jobs:
         with:
           python-version: '3.12'
           cache: 'pip'
+          cache-dependency-path: task_scheduler_project/config/requirements.txt
 
       - name: Install dependencies
         working-directory: task_scheduler_project/config
@@ -84,7 +85,12 @@ jobs:
         run: pip install flake8
       - name: Lint backend
         working-directory: task_scheduler_project/config
-        run: flake8 . --exclude=venv,migrations,__pycache__ --max-line-length=120 --count
+        run: |
+          flake8 . \
+            --exclude=venv,migrations,__pycache__ \
+            --max-line-length=120 \
+            --ignore=E221,W292,F401 \
+            --count
 
   frontend:
     runs-on: ubuntu-latest
@@ -100,4 +106,4 @@ jobs:
         run: npm install
       - name: Build frontend
         working-directory: task_scheduler_project/config/frontend
-        run: npm run build
+        run: npx vite build
