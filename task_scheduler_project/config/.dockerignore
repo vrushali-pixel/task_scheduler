@@ -1,0 +1,8 @@
+venv/              ← don't copy local Python env (Docker installs its own)
+__pycache__/       ← Python cache files, not needed
+*.pyc / *.pyo      ← compiled Python files, not needed
+db.sqlite3         ← local database, Docker uses PostgreSQL
+.env               ← local secrets, Docker uses .env.docker instead
+*.log              ← log files
+.git/              ← git history, not needed in image
+frontend/node_modules/  ← Docker installs its own node_modules
