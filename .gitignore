@@ -1,0 +1,19 @@
+# Virtual environments (never commit installed packages)
+venv/
+.venv/
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Local data and secrets
+*.sqlite3
+celerybeat-schedule*
+staticfiles/
+.env
+.env.*
+!.env.example

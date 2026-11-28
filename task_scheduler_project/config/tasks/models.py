@@ -3,7 +3,7 @@ from django.contrib.auth.models import User
 
 
 class Category(models.Model):
-    name       = models.CharField(max_length=100, unique=True)
+    name       = models.CharField(max_length=100)
     color      = models.CharField(max_length=7, default='#6366f1')  # hex color
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='categories')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -13,6 +13,10 @@ class Category(models.Model):
 
     class Meta:
         verbose_name_plural = 'categories'
+        constraints = [
+            # Unique per user, not across the whole app: two users can both have "Work".
+            models.UniqueConstraint(fields=['created_by', 'name'], name='uniq_category_name_per_user'),
+        ]
 
 
 class Task(models.Model):
@@ -48,3 +52,9 @@ class Task(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            # The task list: WHERE owner_id = ? [AND status = ?] ORDER BY created_at DESC
+            models.Index(fields=['owner', 'status', '-created_at'], name='task_owner_status_created'),
+            # Finding work that is due: WHERE status = 'pending' AND scheduled_time <= now()
+            models.Index(fields=['status', 'scheduled_time'], name='task_status_scheduled'),
+        ]

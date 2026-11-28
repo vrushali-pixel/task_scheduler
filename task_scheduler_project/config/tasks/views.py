@@ -3,6 +3,8 @@ from rest_framework.viewsets import ModelViewSet
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.pagination import CursorPagination
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from .models import Task, Category
@@ -18,6 +20,18 @@ PRIORITY_QUEUE = {
 }
 
 
+class TaskCursorPagination(CursorPagination):
+    """Cursor pagination: the next page starts after the last row seen, not at an offset.
+
+    OFFSET 10000 makes the database read and throw away 10,000 rows; a cursor uses the
+    index to jump straight there, and new tasks arriving never shift rows between pages.
+    """
+    page_size = 50
+    max_page_size = 200
+    page_size_query_param = 'page_size'
+    ordering = ('-created_at', '-id')   # id breaks ties so the order is always the same
+
+
 class CategoryViewSet(ModelViewSet):
     serializer_class = CategorySerializer
 
@@ -30,9 +44,13 @@ class CategoryViewSet(ModelViewSet):
 
 class TaskViewSet(ModelViewSet):
     serializer_class = TaskSerializer
+    pagination_class = TaskCursorPagination
 
     def get_queryset(self):
-        qs = Task.objects.filter(owner=self.request.user)
+        # select_related: the serializer shows category.name and owner.username. Without it,
+        # 50 tasks = 1 query for the tasks + 50 for categories + 50 for owners (the N+1 problem).
+        # With it, one query with JOINs.
+        qs = Task.objects.filter(owner=self.request.user).select_related('category', 'owner')
 
         # Filter by category
         category = self.request.query_params.get('category')
@@ -81,14 +99,16 @@ class TaskViewSet(ModelViewSet):
     @action(detail=False, methods=['get'], url_path='stats')
     def stats(self, request):
         """Return task stats for the logged-in user."""
-        qs = Task.objects.filter(owner=request.user)
-        return Response({
-            'total':     qs.count(),
-            'pending':   qs.filter(status='pending').count(),
-            'running':   qs.filter(status='running').count(),
-            'completed': qs.filter(status='completed').count(),
-            'failed':    qs.filter(status='failed').count(),
-            'high':      qs.filter(priority='high').count(),
-            'medium':    qs.filter(priority='medium').count(),
-            'low':       qs.filter(priority='low').count(),
-        })
+        # One query with conditional counts (COUNT(*) FILTER (WHERE ...)) instead of 8 queries.
+        S, P = Task.Status, Task.Priority
+        counts = Task.objects.filter(owner=request.user).aggregate(
+            total=Count('id'),
+            pending=Count('id', filter=Q(status=S.PENDING)),
+            running=Count('id', filter=Q(status=S.RUNNING)),
+            completed=Count('id', filter=Q(status=S.COMPLETED)),
+            failed=Count('id', filter=Q(status=S.FAILED)),
+            high=Count('id', filter=Q(priority=P.HIGH)),
+            medium=Count('id', filter=Q(priority=P.MEDIUM)),
+            low=Count('id', filter=Q(priority=P.LOW)),
+        )
+        return Response(counts)

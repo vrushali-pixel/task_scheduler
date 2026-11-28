@@ -9,7 +9,7 @@ export const useTasks = (filters = {}) => {
 
   return useQuery({
     queryKey: ['tasks', filters],
-    queryFn: () => client.get(`/tasks/?${params}`).then(r => r.data),
+    queryFn: () => client.get(`/tasks/?${params}`).then(r => r.data.results),  // paginated: first 50, newest first
     // No refetchInterval — WebSocket handles real-time updates
     staleTime: 30000,
   })
