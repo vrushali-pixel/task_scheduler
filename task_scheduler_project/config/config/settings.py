@@ -132,6 +132,12 @@ CELERY_TASK_QUEUES = {
     'low_priority': {'exchange': 'low_priority', 'routing_key': 'low_priority'},
 }
 CELERY_TASK_DEFAULT_QUEUE = 'default'
+CELERY_TASK_ACKS_LATE = True             # a message is removed from Redis only after the task finishes,
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1    # so a crashed worker's task is not silently lost
+CELERY_BEAT_SCHEDULE = {
+    'dispatch-due-tasks': {'task': 'tasks.tasks.dispatch_due_tasks', 'schedule': 5.0},
+    'reap-expired-tasks': {'task': 'tasks.tasks.reap_expired_tasks', 'schedule': 30.0},
+}
 
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.gmail.com'
@@ -142,6 +148,11 @@ EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
 DEFAULT_FROM_EMAIL = config('EMAIL_HOST_USER', default='noreply@taskscheduler.com')
 
 GROQ_API_KEY = config('GROQ_API_KEY', default='')
+
+# Webhook tasks: every call is signed with this secret (HMAC-SHA256) so receivers can verify it.
+WEBHOOK_SIGNING_SECRET = config('WEBHOOK_SIGNING_SECRET', default='dev-only-change-me')
+# Only for local development: let webhooks call localhost / private IPs. Never in production (SSRF).
+WEBHOOK_ALLOW_PRIVATE_HOSTS = config('WEBHOOK_ALLOW_PRIVATE_HOSTS', default=False, cast=bool)
 
 LOGGING = {
     'version': 1,

@@ -13,14 +13,6 @@ from tasks.models import Category, Task
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture(autouse=True)
-def no_broker(monkeypatch):
-    """Tests must not need Redis: record what would be queued instead of sending it."""
-    queued = []
-    monkeypatch.setattr('tasks.views.execute_task.apply_async', lambda *a, **kw: queued.append(kw))
-    return queued
-
-
 def client_for(username):
     user = User.objects.create_user(username=username, password='testpass123')
     client = APIClient()
@@ -91,13 +83,14 @@ def test_category_names_are_unique_per_user_not_globally():
     assert bob.post('/api/categories/', {'name': 'Work'}, format='json').status_code == 201
 
 
-def test_creating_a_task_queues_it_on_its_priority_queue(no_broker):
+def test_creating_a_task_only_writes_the_row():
+    """No message is sent at create time: next_run_at in the row is the schedule."""
     client, _ = client_for('alice')
     r = client.post('/api/tasks/', {'title': 'urgent', 'scheduled_time': future(), 'priority': 'high'},
                     format='json')
     assert r.status_code == 201
     assert r.data['status'] == 'pending'
-    assert no_broker[0]['queue'] == 'high_priority'
+    assert r.data['next_run_at'] == r.data['scheduled_time']
 
 
 # --- Performance: query counts --------------------------------------------------------

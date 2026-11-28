@@ -17,7 +17,7 @@ export default function TaskBoard({ filters = {} }) {
   return (
     <div style={s.grid}>
       {COLUMNS.map(({ key, label, color, bg }) => {
-        const col = tasks.filter(t => t.status === key)
+        const col = tasks.filter(t => t.status === key || (key === 'pending' && t.status === 'queued'))  // queued = picked up, about to run
         return (
           <div key={key} style={{ ...s.column, background: bg }}>
             <div style={s.colHeader}>

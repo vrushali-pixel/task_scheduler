@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.utils import timezone
-from .models import Task, Category
+from .handlers import PermanentError, validate_payload
+from .models import Task, Category, TaskRun
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -33,6 +34,15 @@ class TaskSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Category not found')
         return value
 
+    def validate(self, attrs):
+        task_type = attrs.get('task_type', getattr(self.instance, 'task_type', Task.Type.NOOP))
+        payload = attrs.get('payload', getattr(self.instance, 'payload', {}))
+        try:
+            validate_payload(task_type, payload)
+        except PermanentError as e:
+            raise serializers.ValidationError({'payload': str(e)})
+        return attrs
+
     def validate_scheduled_time(self, value):
         if value <= timezone.now():
             raise serializers.ValidationError('scheduled_time must be in the future')
@@ -44,10 +54,16 @@ class TaskSerializer(serializers.ModelSerializer):
             'id', 'title', 'scheduled_time', 'status', 'priority',
             'category', 'category_name', 'category_color',
             'owner', 'owner_username', 'email_notify',
+            'task_type', 'payload', 'max_attempts', 'next_run_at', 'last_error',
             'retry_count', 'is_completed', 'executed_at', 'created_at',
         ]
         read_only_fields = [
-            'status', 'retry_count', 'is_completed',
+            'status', 'retry_count', 'is_completed', 'next_run_at', 'last_error',
             'executed_at', 'created_at', 'owner',
             'owner_username', 'category_name', 'category_color',
         ]
+
+class TaskRunSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TaskRun
+        fields = ['attempt', 'outcome', 'worker', 'started_at', 'finished_at', 'duration_ms', 'result', 'error']

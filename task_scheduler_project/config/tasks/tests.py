@@ -1,11 +1,11 @@
 import pytest
-from django.utils import timezone
 from django.contrib.auth.models import User
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from tasks import engine
 from tasks.models import Task
-from tasks.tasks import execute_task
 
 pytestmark = pytest.mark.django_db
 
@@ -38,12 +38,10 @@ def test_execute_task_marks_completed():
     user = User.objects.create_user(username='testuser2', password='testpass123')
     task = Task.objects.create(
         title='Execution Test',
-        scheduled_time=timezone.now() + timezone.timedelta(minutes=1),
-        is_completed=False,
-        owner=user,
-        priority='medium',
+        scheduled_time=timezone.now(), next_run_at=timezone.now(),
+        is_completed=False, owner=user, priority='medium',
     )
-    execute_task(task.id)
+    engine.dispatch_due(send=lambda t: engine.run(t.id))
     task.refresh_from_db()
     assert task.is_completed is True
     assert task.executed_at is not None
