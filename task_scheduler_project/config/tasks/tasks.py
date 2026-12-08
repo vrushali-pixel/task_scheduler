@@ -1,6 +1,4 @@
 from celery import shared_task
-from django.utils import timezone
-from django.db import transaction
 from django.core.mail import send_mail
 from django.conf import settings
 from asgiref.sync import async_to_sync
@@ -53,50 +51,32 @@ def send_task_email(task, success=True):
         logger.error(f'Email failed for task {task.id}: {e}')
 
 
-@shared_task(
-    bind=True,
-    autoretry_for=(Exception,),
-    retry_kwargs={'max_retries': 3, 'countdown': 5},
-)
-def execute_task(self, task_id):
-    try:
-        task = Task.objects.get(id=task_id)
+# --- Celery entry points: thin wrappers, the logic lives in engine.py ----------------------
 
-        if task.status == Task.Status.COMPLETED:
-            return
+def _send_to_worker(task):
+    run_task.apply_async(args=[task.id], queue=PRIORITY_QUEUE.get(task.priority, 'default'))
 
-        with transaction.atomic():
-            task.status = Task.Status.RUNNING
-            task.save(update_fields=['status'])
-        broadcast_task(task)
 
-        with transaction.atomic():
-            task.status = Task.Status.COMPLETED
-            task.is_completed = True
-            task.executed_at = timezone.now()
-            task.save(update_fields=['status', 'is_completed', 'executed_at'])
-        broadcast_task(task)
+@shared_task
+def dispatch_due_tasks():
+    """Run by Celery Beat every few seconds (CELERY_BEAT_SCHEDULE in settings)."""
+    from .engine import dispatch_due
+    return dispatch_due(_send_to_worker)
 
-        send_task_email(task, success=True)
-        logger.info(f'Task {task_id} completed successfully')
 
-    except Task.DoesNotExist:
-        logger.error(f'Task {task_id} does not exist')
+@shared_task
+def run_task(task_id):
+    """Run one task once. No Celery autoretry: retries are rows in the database
+    (next_run_at), so they survive a worker or Redis restart."""
+    from .engine import run
+    run(task_id)
 
-    except Exception as e:
-        logger.error(f'Task {task_id} failed: {e}')
-        try:
-            task.retry_count = self.request.retries + 1
-            if self.request.retries >= self.max_retries:
-                task.status = Task.Status.FAILED
-                task.save(update_fields=['status', 'retry_count'])
-                broadcast_task(task)
-                send_task_email(task, success=False)
-            else:
-                task.save(update_fields=['retry_count'])
-        except Exception:
-            pass
-        raise
+
+@shared_task
+def reap_expired_tasks():
+    """Run by Celery Beat every 30 seconds: recover tasks whose worker died."""
+    from .engine import reap_expired
+    return reap_expired()
 
 
 @shared_task
@@ -123,8 +103,11 @@ Tasks:
 {task_data}"""
         response = requests.post(
             'https://api.groq.com/openai/v1/chat/completions',
-            headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}', 'Content-Type': 'application/json'},
-            json={'model': 'llama-3.3-70b-versatile', 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': 500},
+            headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}',
+                     'Content-Type': 'application/json'},
+            json={'model': 'llama-3.3-70b-versatile',
+                  'messages': [{'role': 'user', 'content': prompt}],
+                  'max_tokens': 500},
             timeout=30,
         )
         response.raise_for_status()
